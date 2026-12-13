@@ -15,9 +15,9 @@ impl Default for MiddlewareConfig {
         Self {
             global: MiddlewareGroup::new()
                 .with(SecurityHeaders)
-                .with(PreventRequestsDuringMaintenance::default())
                 .with(TrustHosts::default())
                 .with(HandleCors::default())
+                .with(PreventRequestsDuringMaintenance::default())
                 .with(SpoofMethods)
                 .with(TrimStrings::default())
                 .with(ConvertEmptyStringsToNull::default()),

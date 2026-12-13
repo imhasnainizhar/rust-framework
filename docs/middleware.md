@@ -293,9 +293,9 @@ A new Laravel application comes with several middleware already registered. Some
 | --- | --- | --- |
 | Trusted proxies | Before all others | Removes `X-Forwarded-*` headers unless the request came through a [trusted proxy](#trusting-proxies). |
 | `SecurityHeaders` | Global | Adds [security headers](#security-headers) to every response. |
-| `PreventRequestsDuringMaintenance` | Global | Answers every request with a `503` while the application is [down for maintenance](deployment.md#maintenance-mode). |
 | `TrustHosts` | Global | Rejects requests for [hosts your application doesn't serve](#trusting-hosts). |
 | `HandleCors` | Global | Answers [cross-origin requests](routing.md#cors) to your API. |
+| `PreventRequestsDuringMaintenance` | Global | Answers every request with a `503` while the application is [down for maintenance](deployment.md#maintenance-mode). |
 | `SpoofMethods` | Global | Lets [HTML forms](routing.md#form-method-spoofing) send `PUT`, `PATCH`, and `DELETE` requests. |
 | `TrimStrings` | Global | Trims whitespace from string input, except passwords. |
 | `ConvertEmptyStringsToNull` | Global | Turns empty string input into `null`. |

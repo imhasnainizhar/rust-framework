@@ -19,8 +19,8 @@ use tower::{Layer as TowerLayer, Service, ServiceExt};
 use super::cors::CorsSync;
 use super::limits::Limits;
 use super::{
-    ConvertEmptyStringsToNull, HandleCors, InvalidProxy, SecurityHeaders, SpoofMethods, TrimStrings, TrustHosts,
-    TrustProxies,
+    ConvertEmptyStringsToNull, HandleCors, InvalidProxy, PreventRequestsDuringMaintenance, SecurityHeaders,
+    SpoofMethods, TrimStrings, TrustHosts, TrustProxies,
 };
 use crate::error::Result;
 use crate::http::{Request, Response};
@@ -240,6 +240,7 @@ impl<M: Middleware> Chained for Erased<M> {
 
 enum BuiltinSync {
     SecurityHeaders(Arc<SecurityHeaders>),
+    PreventRequestsDuringMaintenance(Arc<PreventRequestsDuringMaintenance>),
     TrustHosts(Arc<TrustHosts>),
     HandleCors(Arc<HandleCors>),
     SpoofMethods(Arc<SpoofMethods>),
@@ -251,6 +252,7 @@ impl Chained for BuiltinSync {
     fn call(&self, request: Request, next: Next) -> BoxFuture<'static, axum::response::Response> {
         match self {
             Self::SecurityHeaders(m) => Erased(Arc::clone(m)).call(request, next),
+            Self::PreventRequestsDuringMaintenance(m) => Erased(Arc::clone(m)).call(request, next),
             Self::TrustHosts(m) => Erased(Arc::clone(m)).call(request, next),
             Self::HandleCors(m) => Erased(Arc::clone(m)).call(request, next),
             Self::SpoofMethods(m) => Erased(Arc::clone(m)).call(request, next),
@@ -265,6 +267,16 @@ impl Chained for BuiltinSync {
                 request,
                 after: Some(AfterHook::SecurityHeaders),
             },
+            Self::PreventRequestsDuringMaintenance(_) => {
+                let (parts, body) = request.into_parts();
+                let down = PreventRequestsDuringMaintenance::is_down(&parts);
+                let request = axum::extract::Request::from_parts(parts, body);
+                if down {
+                    SyncStep::Async(request)
+                } else {
+                    SyncStep::Continue { request, after: None }
+                }
+            }
             Self::TrustHosts(hosts) => {
                 let (parts, body) = request.into_parts();
                 if let Err(error) = hosts.check_http(&parts) {
@@ -327,6 +339,7 @@ fn try_downcast_builtin<M: Middleware>(middleware: M) -> std::result::Result<Bui
     }
     downcast!(
         SecurityHeaders,
+        PreventRequestsDuringMaintenance,
         TrustHosts,
         HandleCors,
         SpoofMethods,
@@ -991,7 +1004,8 @@ tuple_middleware!(A, B, C, D, E, F);
 /// Before any middleware runs, the kernel applies the [trusted proxies](Self::trust_proxies). The
 /// default middleware are:
 ///
-/// - The global middleware, in order: [`SecurityHeaders`], [`TrustHosts`], [`HandleCors`],
+/// - The global middleware, in order: [`SecurityHeaders`], [`PreventRequestsDuringMaintenance`],
+///   [`TrustHosts`], [`HandleCors`],
 ///   [`SpoofMethods`], [`TrimStrings`], and [`ConvertEmptyStringsToNull`].
 /// - The `web` group, in order: [`EncryptCookies`], [`StartSession`], and
 ///   [`PreventRequestForgery`].

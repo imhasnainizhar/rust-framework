@@ -442,5 +442,49 @@ async fn untrusted_hosts_are_rejected_before_maintenance() {
     down(&app, "--secret abc").await;
 
     app.get("/abc").header("host", "evil.com").await.assert_status(400);
-    app.get("/abc").header("host", "example.com").await.assert_redirect_to("/");
+    app.get("/abc")
+        .header("host", "example.com")
+        .await
+        .assert_redirect_to("/");
+}
+
+fn bypass_cookie(response: &TestResponse) -> cookie::Cookie<'static> {
+    response
+        .headers()
+        .get_all(laravel::http::header::SET_COOKIE)
+        .iter()
+        .filter_map(|value| cookie::Cookie::parse_encoded(value.to_str().ok()?.to_owned()).ok())
+        .find(|cookie| cookie.name() == COOKIE)
+        .expect("the bypass cookie")
+}
+
+#[tokio::test]
+async fn the_bypass_cookie_is_http_only_and_lax_and_secure_over_https() {
+    let root = root("cookie-attributes");
+    let app = app(&root);
+    down(&app, "--secret abc").await;
+
+    let cookie = bypass_cookie(&app.get("/abc").await);
+    assert_eq!(cookie.http_only(), Some(true));
+    assert_eq!(cookie.same_site(), Some(cookie::SameSite::Lax));
+    assert_eq!(cookie.path(), Some("/"));
+    assert_eq!(cookie.max_age(), Some(cookie::time::Duration::hours(12)));
+    assert_ne!(cookie.secure(), Some(true));
+
+    let cookie = bypass_cookie(&app.get("https://localhost/abc").await);
+    assert_eq!(cookie.secure(), Some(true));
+}
+
+#[tokio::test]
+async fn requests_that_want_json_get_a_json_503() {
+    let root = root("json");
+    let app = default_app(&root, &[]);
+    down(&app, "--retry 60").await;
+
+    app.get("/")
+        .header("accept", "application/json")
+        .await
+        .assert_status(503)
+        .assert_header("retry-after", "60")
+        .assert_json(serde_json::json!({ "message": "Service Unavailable" }));
 }

@@ -2,6 +2,7 @@
 
 mod catalog;
 mod locale;
+mod negotiate;
 mod plural;
 
 use std::fmt;
@@ -12,6 +13,7 @@ use serde::{Serialize, Serializer};
 
 use self::catalog::{Catalog, Fingerprint};
 pub use self::locale::{InvalidLocale, Locale};
+pub use self::negotiate::preferred;
 use crate::config::Config;
 use crate::context::{Context, Internals as _};
 

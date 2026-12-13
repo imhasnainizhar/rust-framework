@@ -660,3 +660,38 @@ async fn an_invalid_edit_in_debug_mode_keeps_the_last_valid_translations_and_rep
     root.write("lang/es/messages.json", r#"{"nav": {"home": "Página principal"}}"#);
     assert_eq!(home(&app).await, "Página principal");
 }
+
+#[tokio::test]
+async fn the_browsers_accept_language_header_chooses_among_the_translated_locales() {
+    let root = root("accept-language", &[EN_MESSAGES, ES_MESSAGES]);
+    let app = configure(&root, "en")
+        .with_routing(|routing, _| {
+            routing.api(|route: &mut Router| {
+                route.get("/home", |request: laravel::http::Request| async move {
+                    if let Some(locale) = request.preferred_locale(&["en", "es"]) {
+                        lang::set_locale(locale);
+                    }
+                    lang::get("messages.nav.home").to_string()
+                });
+            });
+        })
+        .create();
+    let home = async |accept: Option<&str>| {
+        let request = app.get("/api/home");
+        let request = match accept {
+            Some(accept) => request.header("Accept-Language", accept),
+            None => request,
+        };
+        request.await.text()
+    };
+
+    assert_eq!(home(Some("es-MX,es;q=0.9,en;q=0.8")).await, "Inicio");
+    assert_eq!(home(Some("en;q=0.5, es")).await, "Inicio");
+    assert_eq!(home(Some("fr-FR, en;q=0.4")).await, "Home");
+    assert_eq!(
+        home(Some("fr-FR, de")).await,
+        "Home",
+        "no match keeps the default locale"
+    );
+    assert_eq!(home(None).await, "Home");
+}

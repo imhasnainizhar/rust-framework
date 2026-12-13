@@ -10,6 +10,7 @@
     - [Pluralization](#pluralization)
 - [Translations in views](#translations-in-views)
 - [Changing the locale per request](#changing-the-locale-per-request)
+    - [Detecting the browser's language](#detecting-the-browsers-language)
 - [Translating validation messages](#translating-validation-messages)
 - [Testing](#testing)
 
@@ -226,6 +227,29 @@ pub async fn set_locale(session: Session, request: Request, next: Next) -> Respo
 ```
 
 The new locale applies to the rest of the request only, including its views and validation messages, so other users' requests keep their own locale.
+
+<a name="detecting-the-browsers-language"></a>
+### Detecting the browser's language
+
+Browsers list the languages their user reads in the `Accept-Language` header, such as `es-MX,es;q=0.9,en;q=0.8`. To start a visitor who hasn't chosen a locale in the language their browser prefers, pass the locales you translate to `request.preferred_locale`. It returns the one the browser prefers most, or `None` when the browser accepts none of them:
+
+```rust
+#[middleware]
+pub async fn set_locale(session: Session, request: Request, next: Next) -> Response {
+    let chosen = session
+        .get::<Locale>("locale")
+        .filter(|locale| LOCALES.contains(&locale.as_str()))
+        .or_else(|| request.preferred_locale(&LOCALES));
+
+    if let Some(locale) = chosen {
+        lang::set_locale(locale);
+    }
+
+    next.run(request).await
+}
+```
+
+`preferred_locale` compares each language the browser lists with your locales, from the most preferred down. It ignores letter case and treats `-` and `_` alike, so `pt-br` matches `pt_BR`. When no locale has the same spelling, the language alone matches, so `es-MX` matches `es`, and then a locale of the same language, so `pt` matches `pt_BR`.
 
 A `Locale` can only hold a valid locale, so reading one from user input checks it for you. `session.get::<Locale>` returns `None` for a value that isn't a valid locale, and so does `"../../etc".parse::<Locale>().ok()`. Write a locale you know is valid with `Locale::from_static("es")`. Checking the locale against the ones you translate, as the `LOCALES` list does, keeps a user from choosing a locale you can't show them.
 

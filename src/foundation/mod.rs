@@ -17,6 +17,7 @@ mod console;
 mod inspiring;
 mod kernel;
 pub(crate) mod logging;
+mod maintenance;
 #[cfg(feature = "opentelemetry")]
 pub(crate) mod opentelemetry;
 mod provider;

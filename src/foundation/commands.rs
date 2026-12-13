@@ -24,6 +24,8 @@ impl ServiceProvider for ConsoleServiceProvider {
         commands.add::<RouteList>();
         commands.add::<EventList>();
         commands.add::<KeyGenerate>();
+        commands.add::<super::maintenance::Down>();
+        commands.add::<super::maintenance::Up>();
         commands.add::<List>();
         commands.add::<Help>();
         crate::schedule::commands::register(commands);

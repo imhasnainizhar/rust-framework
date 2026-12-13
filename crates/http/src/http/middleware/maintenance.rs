@@ -10,9 +10,9 @@ use sha2::Sha256;
 use subtle::ConstantTimeEq;
 
 use crate::config::app::App as AppConfig;
-use crate::cookie::{Cookie, SameSite};
 use crate::error::Result;
 use crate::http::{Middleware, Next, Redirect, Request, Response};
+use laravel_core::cookie::{Cookie, SameSite};
 
 const COOKIE: &str = "laravel_maintenance";
 const COOKIE_LIFETIME: Duration = Duration::from_secs(12 * 60 * 60);

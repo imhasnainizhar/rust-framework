@@ -243,6 +243,12 @@ Every built-in [validation rule](validation.md#custom-messages-and-labels) has a
 }
 ```
 
+To start from every rule's English message, run `lang:publish`. It writes them to `lang/en/validation.json`, which you may copy into your locale's directory and translate. If the file already exists, `lang:publish` leaves it as it is, unless you pass `--force`:
+
+```shell
+laravel lang:publish
+```
+
 The `attributes` object names your fields in messages, so with this `lang/es/validation.json`, a missing `email` reads "El campo correo electrónico es obligatorio."
 
 A message or label you set on the field itself with `.message(...)` or `label` takes precedence over your translations, and a rule your `validation` group leaves out keeps its English message.

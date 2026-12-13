@@ -6,7 +6,7 @@ use laravel::foundation::StartupError;
 use laravel::http::Json;
 use laravel::lang::{self, Locale};
 use laravel::routing::Router;
-use laravel::testing::MakesHttpRequests;
+use laravel::testing::{MakesConsoleRequests, MakesHttpRequests};
 use laravel::validation::{Valid, Validate};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
@@ -522,4 +522,56 @@ async fn views_translate_with_trans_trans_choice_and_locale() {
         html,
         r#"<html lang="es"><h1>Bienvenido, Taylor</h1><p>3 manzanas</p><p>Hello &lt;b&gt;x&lt;/b&gt;</p></html>"#
     );
+}
+
+#[tokio::test]
+async fn lang_publish_writes_the_english_validation_messages_to_translate() {
+    let root = root("publish", &[]);
+    let app = app(&root, "en");
+
+    app.command("lang:publish")
+        .await
+        .assert_successful()
+        .assert_error_output_contains("lang/en/validation.json");
+
+    let published: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(root.join("lang/en/validation.json")).unwrap()).unwrap();
+    assert_eq!(published["required"], "The :attribute field is required.");
+    assert_eq!(
+        published["max_length"],
+        "The :attribute field must not be greater than :max characters."
+    );
+    assert_eq!(published["invalid"], "The :attribute field is invalid.");
+    assert_eq!(published["attributes"], json!({}));
+    assert!(
+        published
+            .as_object()
+            .unwrap()
+            .values()
+            .all(|value| value.is_string() || value == &json!({})),
+        "every message is a string"
+    );
+    assert!(
+        configure(&root, "en").try_create().is_ok(),
+        "the published file is a valid translation file"
+    );
+}
+
+#[tokio::test]
+async fn lang_publish_keeps_an_existing_file_unless_forced() {
+    let root = root(
+        "publish-existing",
+        &[("lang/en/validation.json", r#"{"required": "Mine"}"#)],
+    );
+    let app = app(&root, "en");
+    let contents = || std::fs::read_to_string(root.join("lang/en/validation.json")).unwrap();
+
+    app.command("lang:publish")
+        .await
+        .assert_successful()
+        .assert_error_output_contains("already exists");
+    assert_eq!(contents(), r#"{"required": "Mine"}"#);
+
+    app.command("lang:publish --force").await.assert_successful();
+    assert!(contents().contains("The :attribute field is required."));
 }

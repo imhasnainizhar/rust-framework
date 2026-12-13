@@ -24,6 +24,7 @@ impl ServiceProvider for ConsoleServiceProvider {
         commands.add::<RouteList>();
         commands.add::<EventList>();
         commands.add::<KeyGenerate>();
+        commands.add::<LangPublish>();
         commands.add::<List>();
         commands.add::<Help>();
         crate::schedule::commands::register(commands);
@@ -249,6 +250,47 @@ impl KeyGenerate {
         console.success("Application key set.");
 
         Ok(0)
+    }
+}
+
+/// Publish the validation messages to translate.
+#[derive(clap::Parser)]
+#[command(name = "lang:publish")]
+struct LangPublish {
+    /// Replace the file when it already exists, discarding changes made to it.
+    #[arg(long)]
+    force: bool,
+}
+
+#[crate::console::command]
+impl LangPublish {
+    async fn handle(self, console: &mut Console) -> crate::Result<()> {
+        let relative = Path::new("lang").join("en").join("validation.json");
+        let path = crate::config().app.base_path.join(&relative);
+        if path.exists() && !self.force {
+            console.warn(format!(
+                "`{}` already exists, so it was left as it is. Pass `--force` to replace it.",
+                relative.display()
+            ));
+            return Ok(());
+        }
+
+        let mut messages: serde_json::Map<String, serde_json::Value> = laravel_http::validation::messages::DEFAULTS
+            .iter()
+            .map(|(rule, message)| ((*rule).to_owned(), (*message).into()))
+            .collect();
+        messages.insert("attributes".to_owned(), serde_json::Map::new().into());
+        let contents = serde_json::to_string_pretty(&messages).context("failed to encode the messages")? + "\n";
+
+        let directory = path.parent().expect("the file is inside `lang/en`");
+        std::fs::create_dir_all(directory).with_context(|| format!("failed to create `{}`", directory.display()))?;
+        std::fs::write(&path, contents).with_context(|| format!("failed to write `{}`", path.display()))?;
+        console.success(format!(
+            "Published the validation messages to `{}`.",
+            relative.display()
+        ));
+
+        Ok(())
     }
 }
 

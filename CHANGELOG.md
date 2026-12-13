@@ -16,7 +16,7 @@ Pass the same condition to `with_count_where` to count matching posts without lo
 
 ### Added
 
-* [Localization](docs/localization.md) translates your application's text from JSON files in `lang`. `lang::get` and `lang::choice` read translations with placeholders and plural forms, `lang::set_locale` changes the locale for one request, and views translate with `trans` and `trans_choice`. Validation messages and field names read the locale's `validation` group. `APP_LOCALE` and `APP_FALLBACK_LOCALE` set the default and fallback locales.
+* [Localization](docs/localization.md) translates your application's text from JSON files in `lang`. `lang::get` and `lang::choice` read translations with placeholders and plural forms, `lang::set_locale` changes the locale for one request, and views translate with `trans` and `trans_choice`. Validation messages and field names read the locale's `validation` group. `APP_LOCALE` and `APP_FALLBACK_LOCALE` set the default and fallback locales, and `lang:publish` writes the English validation messages for you to translate.
 * [Laravel Precognition](docs/validation.md#precognition) lets Inertia validate fields as users fill out a form. Call `precognitive()` on a route or group to check the rules on `Valid<T>` without running the handler. [#1127](https://github.com/laravel/rust-framework/pull/1127)
 * [Optional filters](docs/queries.md#combining-conditions) skip missing values with `eq_if_some` and `contains_if_some`. `db::any_present` joins conditions with `or` and skips the group when none apply.
 * The [query builder](docs/queries.md#retrieving-rows) now returns a `404` for missing rows when you use `first_or_fail` or `find_or_fail`.

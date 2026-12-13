@@ -7,6 +7,7 @@ use std::str::FromStr;
 
 use super::{Env, Section};
 use crate::crypt::Cipher;
+use crate::lang::Locale;
 use crate::str::Str;
 
 /// The application's name, environment, URL, and encryption key.
@@ -57,6 +58,13 @@ pub struct App {
     /// hosts.
     #[env("LARAVEL_CLOUD", default = false)]
     pub laravel_cloud: bool,
+    /// The locale the application translates into, such as `es`, unless a request
+    /// [chooses another](crate::lang::set_locale).
+    #[env("APP_LOCALE", default = Locale::from_static("en"))]
+    pub locale: Locale,
+    /// The locale whose translations fill in keys the current locale doesn't translate.
+    #[env("APP_FALLBACK_LOCALE", default = Locale::from_static("en"))]
+    pub fallback_locale: Locale,
 }
 
 impl App {
@@ -183,6 +191,8 @@ impl fmt::Debug for App {
             .field("signed_url_ignore", &self.signed_url_ignore)
             .field("base_path", &self.base_path)
             .field("laravel_cloud", &self.laravel_cloud)
+            .field("locale", &self.locale)
+            .field("fallback_locale", &self.fallback_locale)
             .finish()
     }
 }

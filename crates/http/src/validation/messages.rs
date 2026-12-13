@@ -1,3 +1,5 @@
+use std::borrow::Cow;
+
 use crate::http::input::InputValue;
 use crate::str::Str;
 
@@ -83,19 +85,25 @@ impl Message {
     /// Render the message for the field at `path`. An `overridden` template wins over the message's
     /// own template, except for type-prerequisite failures (`from_type`), which use the field's
     /// `invalid` message or the default type message instead of a rule-specific message.
+    /// A built-in rule without a message of the field's own reads the current locale's
+    /// `validation.{rule}` translation, or else its English default.
     pub(super) fn render(&self, path: &str, presentation: &Presentation, overridden: Option<&str>) -> String {
         let template = match &self.template {
-            Template::Text(text) => overridden.unwrap_or(text),
-            Template::Rule(rule) if self.from_type => presentation.invalid.as_deref().unwrap_or_else(|| default(rule)),
-            Template::Rule(rule) => overridden
-                .or_else(|| {
-                    (*rule == "invalid")
-                        .then_some(presentation.invalid.as_deref())
-                        .flatten()
-                })
-                .unwrap_or_else(|| default(rule)),
+            Template::Text(text) => Cow::Borrowed(overridden.unwrap_or(text)),
+            Template::Rule(rule) => {
+                let own = if self.from_type {
+                    presentation.invalid.as_deref()
+                } else {
+                    overridden.or_else(|| {
+                        (*rule == "invalid")
+                            .then_some(presentation.invalid.as_deref())
+                            .flatten()
+                    })
+                };
+                own.map_or_else(|| translated(rule), Cow::Borrowed)
+            }
         };
-        render(template, path, presentation, &self.replacements)
+        render(&template, path, presentation, &self.replacements)
     }
 }
 
@@ -144,8 +152,12 @@ fn render(template: &str, path: &str, presentation: &Presentation, replacements:
     replace_placeholders(template, &parameters)
 }
 
+/// The name of the field at `path` in messages: the current locale's `validation.attributes.{path}`
+/// translation, or else the path in words.
 pub(super) fn display_name(path: &str) -> String {
-    if path.split('.').any(|segment| segment.parse::<usize>().is_ok()) {
+    if let Some(name) = crate::lang::line(&format!("validation.attributes.{path}")) {
+        name
+    } else if path.split('.').any(|segment| segment.parse::<usize>().is_ok()) {
         path.to_owned()
     } else {
         path.snake().replace('_', " ")
@@ -227,6 +239,12 @@ fn capitalize(text: &str) -> String {
     chars.next().map_or_else(String::new, |first| {
         first.to_uppercase().collect::<String>() + chars.as_str()
     })
+}
+
+/// A built-in rule's template: the current locale's `validation.{rule}` translation, or else the
+/// rule's English default.
+fn translated(rule: &str) -> Cow<'static, str> {
+    crate::lang::line(&format!("validation.{rule}")).map_or(Cow::Borrowed(default(rule)), Cow::Owned)
 }
 
 fn default(rule: &str) -> &'static str {

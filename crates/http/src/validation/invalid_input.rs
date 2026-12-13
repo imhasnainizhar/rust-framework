@@ -166,20 +166,22 @@ impl InvalidInput {
 
 /// Writes the first message and the number of remaining messages, such as
 /// "The name field is required. (and 1 more error)", or "The given data was invalid." when there
-/// are no messages.
+/// are no messages. Each sentence is a translation key, so the current locale may translate it.
 impl fmt::Display for InvalidInput {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let translated = |key: &str| crate::lang::line(key).unwrap_or_else(|| key.to_owned());
         let mut messages = self.errors.values().flatten();
         let Some(first) = messages.next() else {
-            return f.write_str("The given data was invalid.");
+            return f.write_str(&translated("The given data was invalid."));
         };
 
         f.write_str(first)?;
-        match messages.count() {
-            0 => Ok(()),
-            1 => f.write_str(" (and 1 more error)"),
-            more => write!(f, " (and {more} more errors)"),
-        }
+        let more = match messages.count() {
+            0 => return Ok(()),
+            1 => translated("(and :count more error)").replace(":count", "1"),
+            more => translated("(and :count more errors)").replace(":count", &more.to_string()),
+        };
+        write!(f, " {more}")
     }
 }
 

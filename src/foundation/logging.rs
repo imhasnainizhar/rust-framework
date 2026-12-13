@@ -1077,6 +1077,20 @@ mod tests {
     }
 
     #[test]
+    fn built_in_channels_never_activate_the_request_span_whatever_their_level() {
+        for level in ["trace", "debug", "info", "warn"] {
+            write(&LogChannel::stderr().level(level), false, || {
+                let span = tracing::info_span!(target: REQUEST_TARGET, "request", id = "abc");
+                let metadata = span.metadata().expect("a span keeps its callsite's metadata");
+                // `tracing` caches interest across every thread's subscriber, so ask this channel's subscriber itself...
+                let interest = tracing::dispatcher::get_default(|dispatch| dispatch.register_callsite(metadata));
+
+                assert!(interest.is_never(), "a `{level}` channel activated the request span");
+            });
+        }
+    }
+
+    #[test]
     fn channels_tag_events_in_spans_of_their_own_with_the_work_spans_whatever_their_level() {
         let app = Application::configure()
             .replace_env(crate::config::Env::default())
@@ -1089,11 +1103,6 @@ mod tests {
             false,
             || {
                 request_context.sync_scope(|| {
-                    let span = tracing::info_span!(target: REQUEST_TARGET, "request", id = "abc");
-                    assert!(
-                        span.is_disabled(),
-                        "built-in channels shouldn't activate the request span"
-                    );
                     let _charge = tracing::info_span!("charge", cents = 500).entered();
 
                     tracing::info!("charging");

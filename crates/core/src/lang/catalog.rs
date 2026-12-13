@@ -4,6 +4,7 @@ use std::collections::HashMap;
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
+use std::time::SystemTime;
 
 use serde_json::{Map, Value};
 
@@ -15,8 +16,16 @@ use super::Locale;
 pub(super) struct Catalog(HashMap<Locale, HashMap<String, String>>);
 
 impl Catalog {
-    pub(super) fn line(&self, locale: &Locale, key: &str) -> Option<&str> {
-        self.0.get(locale)?.get(key).map(String::as_str)
+    /// The line for `key` in `locale`, or else in `fallback`, with the locale it was found in.
+    pub(super) fn find<'a>(
+        &'a self,
+        key: &str,
+        locale: &'a Locale,
+        fallback: &'a Locale,
+    ) -> Option<(&'a str, &'a Locale)> {
+        [locale, fallback]
+            .into_iter()
+            .find_map(|locale| Some((self.0.get(locale)?.get(key)?.as_str(), locale)))
     }
 
     /// Reads `lang/{locale}.json` and `lang/{locale}/{group}.json` from `directory`. When there's
@@ -56,6 +65,32 @@ impl Catalog {
 
         Ok(catalog)
     }
+}
+
+/// What changes when a translation file is added, removed, or written: each file's path, size,
+/// and modification time.
+pub(super) type Fingerprint = Vec<(PathBuf, u64, Option<SystemTime>)>;
+
+/// The [`Fingerprint`] of the translation files in `directory`, which is empty when there's no
+/// such directory.
+pub(super) fn fingerprint(directory: &Path) -> Fingerprint {
+    let mut files = Vec::new();
+    for path in entries(directory).unwrap_or_default() {
+        if path.is_dir() {
+            files.extend(entries(&path).unwrap_or_default());
+        } else {
+            files.push(path);
+        }
+    }
+
+    files
+        .into_iter()
+        .filter(|path| json_stem(path).is_some())
+        .filter_map(|path| {
+            let metadata = fs::metadata(&path).ok()?;
+            Some((path, metadata.len(), metadata.modified().ok()))
+        })
+        .collect()
 }
 
 /// The paths in `directory`, sorted, without hidden files such as `.gitkeep`.

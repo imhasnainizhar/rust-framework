@@ -575,3 +575,88 @@ async fn lang_publish_keeps_an_existing_file_unless_forced() {
     app.command("lang:publish --force").await.assert_successful();
     assert!(contents().contains("The :attribute field is required."));
 }
+
+fn reloading_app(root: &Path, debug: bool) -> Application {
+    Application::configure()
+        .replace_env(Env::from_iter([
+            ("APP_BASE_PATH", root.to_str().unwrap()),
+            ("APP_LOCALE", "es"),
+            ("APP_DEBUG", if debug { "true" } else { "false" }),
+        ]))
+        .create()
+}
+
+async fn home(app: &Application) -> String {
+    app.scope(async || lang::get("messages.nav.home").to_string()).await
+}
+
+#[tokio::test]
+async fn debug_mode_reads_changed_translation_files_on_the_next_request() {
+    let root = root("reload", &[ES_MESSAGES]);
+    let app = reloading_app(&root, true);
+    assert_eq!(home(&app).await, "Inicio");
+
+    root.write("lang/es/messages.json", r#"{"nav": {"home": "Página principal"}}"#);
+    root.write("lang/es.json", r#"{"Added later": "Añadido después"}"#);
+
+    assert_eq!(home(&app).await, "Página principal");
+    assert_eq!(
+        app.scope(async || lang::get("Added later").to_string()).await,
+        "Añadido después"
+    );
+}
+
+#[tokio::test]
+async fn translation_files_are_read_once_outside_debug_mode() {
+    let root = root("no-reload", &[ES_MESSAGES]);
+    let app = reloading_app(&root, false);
+    assert_eq!(home(&app).await, "Inicio");
+
+    root.write("lang/es/messages.json", r#"{"nav": {"home": "Página principal"}}"#);
+
+    assert_eq!(home(&app).await, "Inicio");
+}
+
+#[tokio::test]
+async fn a_request_reads_one_version_of_the_translation_files() {
+    let root = root("reload-request", &[ES_MESSAGES]);
+    let app = reloading_app(&root, true);
+
+    let (before, after) = app
+        .scope(async || {
+            let before = lang::get("messages.nav.home").to_string();
+            root.write("lang/es/messages.json", r#"{"nav": {"home": "Página principal"}}"#);
+            (before, lang::get("messages.nav.home").to_string())
+        })
+        .await;
+
+    assert_eq!((before.as_str(), after.as_str()), ("Inicio", "Inicio"));
+    assert_eq!(home(&app).await, "Página principal");
+}
+
+#[tokio::test]
+async fn an_invalid_edit_in_debug_mode_keeps_the_last_valid_translations_and_reports_why() {
+    let (lines, _guard) = crate::support::Lines::capture();
+    let root = root("reload-invalid", &[ES_MESSAGES]);
+    let app = reloading_app(&root, true);
+    assert_eq!(home(&app).await, "Inicio");
+
+    root.write("lang/es/messages.json", r#"{"nav": {"home": "#);
+
+    assert_eq!(home(&app).await, "Inicio");
+    assert_eq!(home(&app).await, "Inicio");
+    let reports: Vec<_> = lines
+        .json()
+        .into_iter()
+        .filter(|line| line.to_string().contains("translations are invalid"))
+        .collect();
+    assert_eq!(
+        reports.len(),
+        1,
+        "the error is reported once until the files change: {reports:?}"
+    );
+    assert!(reports[0].to_string().contains("messages.json"), "{:?}", reports[0]);
+
+    root.write("lang/es/messages.json", r#"{"nav": {"home": "Página principal"}}"#);
+    assert_eq!(home(&app).await, "Página principal");
+}

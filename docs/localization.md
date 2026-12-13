@@ -29,6 +29,8 @@ lang/
 
 Laravel reads every file in `lang` when your application starts. If a file isn't valid, your application refuses to start and names the file, so a broken translation never surfaces halfway through a request.
 
+In [debug mode](configuration.md#debug-mode), Laravel also checks the files at the start of each request and reads them again when they've changed, so your edits appear when you refresh the page. If an edit leaves a file invalid, Laravel logs the error and keeps showing the last valid translations until you fix it. Outside debug mode, Laravel never reads the files again, so restart your application when you deploy new translations.
+
 <a name="configuring-the-locale"></a>
 ### Configuring the locale
 

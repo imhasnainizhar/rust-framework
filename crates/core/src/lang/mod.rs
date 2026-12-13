@@ -5,20 +5,35 @@ mod locale;
 mod plural;
 
 use std::fmt;
-use std::sync::{Mutex, PoisonError};
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
 use serde::{Serialize, Serializer};
 
-use self::catalog::Catalog;
+use self::catalog::{Catalog, Fingerprint};
 pub use self::locale::{InvalidLocale, Locale};
 use crate::config::Config;
 use crate::context::{Context, Internals as _};
 
-/// The application's translations, read from its `lang` directory when it starts.
-#[derive(Debug, Default)]
-pub struct Translator {
-    catalog: Catalog,
+/// The application's translations, read from its `lang` directory when it starts, and again when
+/// the files change in debug mode.
+#[derive(Debug)]
+pub struct Translator(Source);
+
+#[derive(Debug)]
+enum Source {
+    /// The translations read at startup, outside debug mode.
+    Fixed(Arc<Catalog>),
+    /// In debug mode, the translations as the files were when a request last checked them.
+    Reloading {
+        directory: PathBuf,
+        loaded: Mutex<(Fingerprint, Arc<Catalog>)>,
+    },
 }
+
+/// The translations a request in debug mode reads, checked against the files on its first lookup.
+#[derive(Default)]
+struct Snapshot(OnceLock<Arc<Catalog>>);
 
 impl Translator {
     /// Reads every translation file in the application's `lang` directory.
@@ -28,17 +43,48 @@ impl Translator {
     /// Returns a description of the first file that can't be read, isn't valid JSON, holds a value
     /// that isn't a string, or isn't named for a locale.
     pub fn load(config: &Config) -> Result<Self, String> {
-        Ok(Self {
-            catalog: Catalog::load(&config.app.base_path.join("lang"))?,
-        })
+        let directory = config.app.base_path.join("lang");
+        let fingerprint = catalog::fingerprint(&directory);
+        let catalog = Arc::new(Catalog::load(&directory)?);
+        if !config.app.debug {
+            return Ok(Self(Source::Fixed(catalog)));
+        }
+
+        Ok(Self(Source::Reloading {
+            directory,
+            loaded: Mutex::new((fingerprint, catalog)),
+        }))
     }
 
-    /// The line for `key` in `locale`, or else in `fallback`, with the locale it was found in.
-    fn line<'a>(&'a self, key: &str, locale: &'a Locale, fallback: &'a Locale) -> Option<(&'a str, &'a Locale)> {
-        [locale, fallback]
-            .into_iter()
-            .find_map(|locale| Some((self.catalog.line(locale, key)?, locale)))
+    /// The translations for `context`. In debug mode, a request's first lookup reads the files
+    /// again when they changed, and the rest of the request reads the same translations.
+    fn catalog(&self, context: &Context) -> Arc<Catalog> {
+        match &self.0 {
+            Source::Fixed(catalog) => Arc::clone(catalog),
+            Source::Reloading { directory, loaded } => {
+                let snapshot = context.local::<Snapshot>();
+                Arc::clone(snapshot.0.get_or_init(|| reload(directory, loaded)))
+            }
+        }
     }
+}
+
+/// The current translations, read again when the files changed since the last check. When the new
+/// files are invalid, the last valid translations stay in use and the error is reported once.
+fn reload(directory: &Path, loaded: &Mutex<(Fingerprint, Arc<Catalog>)>) -> Arc<Catalog> {
+    let fingerprint = catalog::fingerprint(directory);
+    let mut loaded = loaded.lock().unwrap_or_else(PoisonError::into_inner);
+    if loaded.0 != fingerprint {
+        loaded.0 = fingerprint;
+        match Catalog::load(directory) {
+            Ok(catalog) => loaded.1 = Arc::new(catalog),
+            Err(error) => crate::report(crate::Error::msg(format!(
+                "the application's translations are invalid, so the last valid translations stay in use: {error}"
+            ))),
+        }
+    }
+
+    Arc::clone(&loaded.1)
 }
 
 /// The locale a context switched to with [`set_locale`]. `None` keeps the configured locale.
@@ -86,7 +132,8 @@ pub fn has(key: &str) -> bool {
 
     context
         .part::<Translator>()
-        .line(key, &locale, &context.config().app.fallback_locale)
+        .catalog(&context)
+        .find(key, &locale, &context.config().app.fallback_locale)
         .is_some()
 }
 
@@ -118,7 +165,8 @@ pub fn line(key: &str) -> Option<String> {
         let locale = current(context);
         context
             .part::<Translator>()
-            .line(key, &locale, &context.config().app.fallback_locale)
+            .catalog(context)
+            .find(key, &locale, &context.config().app.fallback_locale)
             .map(|(line, _)| line.to_owned())
     })
     .flatten()
@@ -156,9 +204,9 @@ impl Translation {
         let context = Context::expect("laravel::lang::get()");
         let locale = self.locale.clone().unwrap_or_else(|| current(&context));
         let fallback = &context.config().app.fallback_locale;
-        let (line, found_in) = context
-            .part::<Translator>()
-            .line(&self.key, &locale, fallback)
+        let catalog = context.part::<Translator>().catalog(&context);
+        let (line, found_in) = catalog
+            .find(&self.key, &locale, fallback)
             .unwrap_or((&self.key, &locale));
 
         let Some(count) = self.count else {

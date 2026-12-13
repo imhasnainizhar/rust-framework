@@ -294,6 +294,20 @@ async fn redirect_sends_every_other_path_to_the_target() {
 }
 
 #[tokio::test]
+async fn a_redirect_target_with_a_query_or_host_does_not_loop() {
+    let root = root("redirect-query");
+    let app = app(&root);
+
+    down(&app, "--redirect /status-page?from=down").await;
+    app.get("/").await.assert_redirect_to("/status-page?from=down");
+    app.get("/status-page").await.assert_status(503);
+
+    down(&app, "--redirect https://localhost/status-page").await;
+    app.get("/").await.assert_redirect_to("https://localhost/status-page");
+    app.get("/status-page").await.assert_status(503);
+}
+
+#[tokio::test]
 async fn the_secret_wins_over_the_redirect() {
     let root = root("redirect-secret");
     let app = app(&root);
@@ -385,4 +399,48 @@ async fn the_default_middleware_blocks_while_down_and_passes_when_up() {
     app.get("/").await.assert_status(503);
     app.command("up").await.assert_successful();
     app.get("/").await.assert_ok();
+}
+
+fn default_app(root: &Path, env: &[(&str, &str)]) -> Application {
+    let mut env: Vec<(&str, &str)> = env.to_vec();
+    env.push(("APP_BASE_PATH", root.to_str().unwrap()));
+    Application::configure()
+        .replace_env(env.into_iter().collect::<Env>())
+        .with_routing(|routing, _| {
+            routing.routes(|route: &mut Router| {
+                route.get("/", || async { "home" });
+                route.get("/api/users", || async { "users" });
+            });
+        })
+        .create()
+}
+
+#[tokio::test]
+async fn cross_origin_requests_can_read_the_503() {
+    let root = root("cors");
+    let app = default_app(&root, &[]);
+    down(&app, "--retry 60").await;
+
+    app.get("/api/users")
+        .header("origin", "https://spa.example.com")
+        .await
+        .assert_status(503)
+        .assert_header("access-control-allow-origin", "*")
+        .assert_header("retry-after", "60");
+    app.request(laravel::http::Method::OPTIONS, "/api/users")
+        .header("origin", "https://spa.example.com")
+        .header("access-control-request-method", "GET")
+        .await
+        .assert_ok()
+        .assert_header("access-control-allow-origin", "*");
+}
+
+#[tokio::test]
+async fn untrusted_hosts_are_rejected_before_maintenance() {
+    let root = root("hosts");
+    let app = default_app(&root, &[("APP_ENV", "production"), ("APP_URL", "https://example.com")]);
+    down(&app, "--secret abc").await;
+
+    app.get("/abc").header("host", "evil.com").await.assert_status(400);
+    app.get("/abc").header("host", "example.com").await.assert_redirect_to("/");
 }

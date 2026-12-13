@@ -129,7 +129,7 @@ impl Middleware for PreventRequestsDuringMaintenance {
         }
 
         if let Some(redirect) = down.redirect.as_deref()
-            && request.path().trim_matches('/') != redirect.trim_matches('/')
+            && request.path().trim_matches('/') != path_of(redirect).trim_matches('/')
         {
             return Ok(Response::new(Redirect::to(redirect)));
         }
@@ -147,6 +147,16 @@ impl Middleware for PreventRequestsDuringMaintenance {
             error = error.with_header("refresh", seconds.to_string());
         }
         Err(error)
+    }
+}
+
+/// The path of a redirect target, without its scheme, host, query, or fragment, so that a target
+/// such as `https://example.com/status?from=down` isn't redirected to itself.
+fn path_of(target: &str) -> &str {
+    let target = target.split(['?', '#']).next().unwrap_or_default();
+    match target.split_once("://") {
+        Some((_, rest)) => rest.find('/').map_or("", |slash| &rest[slash..]),
+        None => target,
     }
 }
 

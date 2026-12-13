@@ -43,11 +43,9 @@ fn condition(form: &str) -> Option<(&str, &str)> {
 
 /// The plural form a language uses for `n`, from the rules Laravel's translator uses.
 fn index(locale: &Locale, n: i64) -> usize {
-    let language = if matches!(locale.as_str(), "pt_BR" | "pt-BR") {
-        "xbr"
-    } else {
-        locale.language()
-    };
+    let language = locale.language().to_ascii_lowercase();
+    let brazilian = locale.as_str().eq_ignore_ascii_case("pt_BR") || locale.as_str().eq_ignore_ascii_case("pt-BR");
+    let language = if brazilian { "xbr" } else { language.as_str() };
 
     match language {
         "az" | "bo" | "dz" | "id" | "ja" | "jv" | "ka" | "km" | "kn" | "ko" | "ms" | "th" | "tr" | "vi" | "zh" => 0,
@@ -171,6 +169,8 @@ mod tests {
     #[test]
     fn brazilian_portuguese_treats_zero_as_singular_unlike_portuguese() {
         assert_eq!(forms("pt_BR", &[0, 1, 2]), [0, 0, 1]);
+        assert_eq!(forms("pt-br", &[0, 1, 2]), [0, 0, 1], "whatever the locale's case");
+        assert_eq!(forms("EN", &[1, 10]), [0, 1]);
         assert_eq!(forms("pt", &[0, 1, 2]), [1, 0, 1]);
     }
 

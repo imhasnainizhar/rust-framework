@@ -695,3 +695,76 @@ async fn the_browsers_accept_language_header_chooses_among_the_translated_locale
     );
     assert_eq!(home(None).await, "Home");
 }
+
+#[tokio::test]
+async fn a_translation_formatted_on_another_thread_reads_its_requests_locale() {
+    let root = root("thread", &[EN_MESSAGES, ES_MESSAGES]);
+
+    let translation = app(&root, "en")
+        .scope(async || {
+            lang::set_locale(Locale::from_static("es"));
+            lang::get("messages.welcome").with("name", "Taylor")
+        })
+        .await;
+
+    let text = std::thread::spawn(move || translation.to_string()).join().unwrap();
+    assert_eq!(text, "Bienvenido, Taylor");
+}
+
+#[test]
+fn a_translation_created_outside_the_application_reads_as_its_key() {
+    assert_eq!(
+        lang::get("Hello, :name").with("name", "Dayle").to_string(),
+        "Hello, Dayle"
+    );
+    assert_eq!(lang::choice("one apple|:count apples", 3).to_string(), "3 apples");
+}
+
+#[test]
+fn a_directory_is_read_for_the_locale_its_whole_name_names() {
+    let error = startup_error(&[("lang/es.old/messages.json", r#"{"welcome": "Viejo"}"#)]);
+
+    assert!(matches!(error, StartupError::Translations(_)), "{error:?}");
+    assert!(error.to_string().contains("es.old"), "{error}");
+}
+
+#[derive(Debug, Deserialize, Serialize, Validate)]
+struct Member {
+    #[validate(required)]
+    name: String,
+}
+
+#[derive(Debug, Deserialize, Serialize, Validate)]
+#[validate(anyone)]
+struct Team {
+    #[validate]
+    members: Vec<Member>,
+}
+
+#[tokio::test]
+async fn a_wildcard_attribute_names_every_item_of_a_list() {
+    let root = root(
+        "wildcard",
+        &[(
+            "lang/es/validation.json",
+            r#"{"required": "El campo :attribute es obligatorio.", "attributes": {"members": {"*": {"name": "nombre del miembro"}}}}"#,
+        )],
+    );
+    let app = configure(&root, "es")
+        .with_routing(|routing, _| {
+            routing.api(|route: &mut Router| {
+                route.post("/teams", |Valid(team): Valid<Team>| async { Json(team) });
+            });
+        })
+        .create();
+
+    let response = app
+        .post("/api/teams")
+        .json(json!({"members": [{"name": "Taylor"}, {"name": ""}]}))
+        .await;
+
+    assert_eq!(
+        response.json()["errors"],
+        json!({"members.1.name": ["El campo nombre del miembro es obligatorio."]})
+    );
+}

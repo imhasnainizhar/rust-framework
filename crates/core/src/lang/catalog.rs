@@ -116,8 +116,15 @@ fn json_stem(path: &Path) -> Option<&str> {
         .flatten()
 }
 
+/// The locale a locale's directory, or a `{locale}.json` file, is named for. A directory's whole
+/// name counts, so a directory such as `es.old` isn't read as `es`.
 fn locale_of(path: &Path) -> Result<Locale, String> {
-    let name = path.file_stem().and_then(|name| name.to_str()).unwrap_or_default();
+    let name = if path.is_dir() {
+        path.file_name()
+    } else {
+        path.file_stem()
+    };
+    let name = name.and_then(|name| name.to_str()).unwrap_or_default();
 
     name.parse()
         .map_err(|error| format!("{} isn't named for a locale: {error}", path.display()))

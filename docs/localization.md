@@ -256,7 +256,7 @@ A `Locale` can only hold a valid locale, so reading one from user input checks i
 <a name="translating-validation-messages"></a>
 ## Translating validation messages
 
-Every built-in [validation rule](validation.md#custom-messages-and-labels) has an English message. To translate them, add a `validation` group for your locale. Each key is the rule's name, as you write it in `#[validate(...)]`, and its value uses the same placeholders as the English message:
+Every built-in [validation rule](validation.md#custom-messages-and-labels) has an English message. To translate them, add a `validation` group for your locale. Most keys are the rule's name, as you write it in `#[validate(...)]`, and each value uses the same placeholders as the English message. A few messages have keys of their own, such as `password_letters` and `password_symbols` for the `password` rule's checks, and `invalid` for a value its field's type can't hold, so start from the full list that [`lang:publish`](#publishing-the-messages) writes:
 
 ```json
 {
@@ -269,13 +269,14 @@ Every built-in [validation rule](validation.md#custom-messages-and-labels) has a
 }
 ```
 
+<a name="publishing-the-messages"></a>
 To start from every rule's English message, run `lang:publish`. It writes them to `lang/en/validation.json`, which you may copy into your locale's directory and translate. If the file already exists, `lang:publish` leaves it as it is, unless you pass `--force`:
 
 ```shell
 laravel lang:publish
 ```
 
-The `attributes` object names your fields in messages, so with this `lang/es/validation.json`, a missing `email` reads "El campo correo electrónico es obligatorio."
+The `attributes` object names your fields in messages, so with this `lang/es/validation.json`, a missing `email` reads "El campo correo electrónico es obligatorio." To name a field inside a list, write `*` for its index, as in `{"members": {"*": {"name": "nombre"}}}` for `members.0.name`.
 
 A message or label you set on the field itself with `.message(...)` or `label` takes precedence over your translations, and a rule your `validation` group leaves out keeps its English message.
 

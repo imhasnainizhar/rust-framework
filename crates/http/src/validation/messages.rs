@@ -153,9 +153,22 @@ fn render(template: &str, path: &str, presentation: &Presentation, replacements:
 }
 
 /// The name of the field at `path` in messages: the current locale's `validation.attributes.{path}`
-/// translation, or else the path in words.
+/// translation, or the one for the path with each list index as `*`, such as `members.*.name`, or
+/// else the path in words.
 pub(super) fn display_name(path: &str) -> String {
-    if let Some(name) = crate::lang::line(&format!("validation.attributes.{path}")) {
+    let attribute = |path: &str| crate::lang::line(&format!("validation.attributes.{path}"));
+    let wildcard = || {
+        let segments: Vec<&str> = path
+            .split('.')
+            .map(|segment| if segment.parse::<usize>().is_ok() { "*" } else { segment })
+            .collect();
+        segments
+            .contains(&"*")
+            .then(|| attribute(&segments.join(".")))
+            .flatten()
+    };
+
+    if let Some(name) = attribute(path).or_else(wildcard) {
         name
     } else if path.split('.').any(|segment| segment.parse::<usize>().is_ok()) {
         path.to_owned()

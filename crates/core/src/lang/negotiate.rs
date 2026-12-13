@@ -9,11 +9,12 @@ const MAX_RANGES: usize = 32;
 /// The locale in `available` that `header`, an `Accept-Language` value such as
 /// `es-MX,es;q=0.9,en;q=0.8`, prefers most, spelled as `available` spells it.
 ///
-/// Each of the header's languages, from the highest quality down, matches a locale with the same
-/// spelling, ignoring letter case and treating `-` and `_` alike. Failing that, it matches the
-/// locale named for its language alone, so `es-MX` matches `es`, and then a locale of the same
-/// language, so `pt` matches `pt_BR`. `*` matches the first locale the header doesn't refuse with
-/// `q=0`.
+/// Tags compare ignoring letter case and treating `-` and `_` alike. Each of the header's
+/// languages, from the highest quality down, matches the locale with its spelling, or else a
+/// more specific locale, such as `pt_BR` for `pt`. Failing both, it drops its last subtag and
+/// tries again, so `zh-Hant-TW` tries `zh-Hant` before `zh`, and `es-MX` matches `es`. `*`
+/// matches the first locale the header doesn't refuse. `q=0` refuses a language and its more
+/// specific tags, so `es;q=0` refuses `es_MX` too.
 ///
 /// # Panics
 ///
@@ -36,30 +37,40 @@ pub fn preferred(header: &str, available: &[impl AsRef<str>]) -> Option<Locale> 
     ranges.sort_by_key(|(_, quality)| std::cmp::Reverse(*quality));
     let refused: Vec<&str> = ranges
         .iter()
-        .filter(|(_, quality)| *quality == 0)
+        .filter(|(tag, quality)| *quality == 0 && tag != "*")
         .map(|(tag, _)| tag.as_str())
         .collect();
-    let acceptable = |(normalized, _): &&(String, &str)| !refused.contains(&normalized.as_str());
+    let candidates: Vec<&(String, &str)> = available
+        .iter()
+        .filter(|(locale, _)| !refused.iter().any(|refused| covers(refused, locale)))
+        .collect();
 
     let chosen = ranges.iter().filter(|(_, quality)| *quality > 0).find_map(|(tag, _)| {
         if tag == "*" {
-            return available.iter().find(acceptable);
+            return candidates.first().copied();
         }
-        let language = language(tag);
-        let candidates = available.iter().filter(acceptable);
 
-        candidates
-            .clone()
-            .find(|(locale, _)| locale == tag)
-            .or_else(|| candidates.clone().find(|(locale, _)| locale == language))
-            .or_else(|| {
-                candidates
-                    .clone()
-                    .find(|(locale, _)| self::language(locale) == language)
-            })
+        prefixes(tag).find_map(|prefix| {
+            candidates
+                .iter()
+                .find(|(locale, _)| *locale == prefix)
+                .or_else(|| candidates.iter().find(|(locale, _)| covers(prefix, locale)))
+                .copied()
+        })
     })?;
 
     chosen.1.parse().ok()
+}
+
+/// Whether `range` matches `tag`: `tag` is `range` or a more specific tag, as `es` matches `es-mx`.
+fn covers(range: &str, tag: &str) -> bool {
+    tag.strip_prefix(range)
+        .is_some_and(|rest| rest.is_empty() || rest.starts_with('-'))
+}
+
+/// `tag`, then `tag` without each of its last subtags in turn, so `zh-hant-tw`, `zh-hant`, `zh`.
+fn prefixes(tag: &str) -> impl Iterator<Item = &str> {
+    std::iter::successors(Some(tag), |tag| tag.rsplit_once('-').map(|(prefix, _)| prefix))
 }
 
 /// One of the header's ranges, such as `en-US;q=0.8`, as its normalized tag and its quality in
@@ -106,10 +117,6 @@ fn normalize(tag: &str) -> String {
     tag.to_ascii_lowercase().replace('_', "-")
 }
 
-fn language(tag: &str) -> &str {
-    tag.split('-').next().unwrap_or(tag)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -144,6 +151,50 @@ mod tests {
             chosen("pt").as_deref(),
             Some("pt_BR"),
             "a language matches a locale of that language"
+        );
+    }
+
+    #[test]
+    fn a_tag_drops_its_last_subtags_one_at_a_time() {
+        let scripts = |header| preferred(header, &["zh-Hans", "zh-Hant", "zh"]).map(|locale| locale.to_string());
+
+        assert_eq!(
+            scripts("zh-Hant-TW").as_deref(),
+            Some("zh-Hant"),
+            "a script isn't swapped for another"
+        );
+        assert_eq!(scripts("zh-Hans-CN").as_deref(), Some("zh-Hans"));
+        assert_eq!(scripts("zh-HK").as_deref(), Some("zh"));
+        assert_eq!(
+            preferred("zh-Hant", &["zh-Hans-CN", "zh-Hant-TW"])
+                .map(|locale| locale.to_string())
+                .as_deref(),
+            Some("zh-Hant-TW"),
+            "a more specific locale of the same script wins over another script"
+        );
+        assert_eq!(
+            preferred("es-MX", &["es_ES", "es"])
+                .map(|locale| locale.to_string())
+                .as_deref(),
+            Some("es"),
+            "the language itself wins over another region"
+        );
+    }
+
+    #[test]
+    fn refusing_a_language_refuses_its_regions() {
+        let regional = |header| preferred(header, &["es_MX", "en"]).map(|locale| locale.to_string());
+
+        assert_eq!(regional("es;q=0, *").as_deref(), Some("en"));
+        assert_eq!(
+            regional("es-MX;q=0, es").as_deref(),
+            None,
+            "a refused region isn't matched by its language"
+        );
+        assert_eq!(
+            regional("es-ES;q=0, es").as_deref(),
+            Some("es_MX"),
+            "refusing one region keeps the others"
         );
     }
 

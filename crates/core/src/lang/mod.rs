@@ -147,6 +147,7 @@ pub fn get(key: impl Into<String>) -> Translation {
         count: None,
         locale: None,
         replacements: Vec::new(),
+        context: Context::current(),
     }
 }
 
@@ -177,7 +178,9 @@ pub fn line(key: &str) -> Option<String> {
 /// A translation from [`get`] or [`choice`], which reads its line when it's formatted.
 ///
 /// Format it, convert it into a `String`, or serialize it, such as in a page's props, and it reads
-/// as its text.
+/// as its text. It reads the translations of the request or command that created it, even when
+/// it's formatted on another thread. Created outside the application, it reads as its key with
+/// its placeholders filled.
 #[derive(Clone, Debug)]
 #[must_use]
 pub struct Translation {
@@ -185,6 +188,8 @@ pub struct Translation {
     count: Option<i64>,
     locale: Option<Locale>,
     replacements: Vec<(String, String)>,
+    /// The request or command the translation was created in.
+    context: Option<Context>,
 }
 
 impl Translation {
@@ -203,12 +208,18 @@ impl Translation {
     }
 
     fn render(&self) -> String {
-        let context = Context::expect("laravel::lang::get()");
-        let locale = self.locale.clone().unwrap_or_else(|| current(&context));
-        let fallback = &context.config().app.fallback_locale;
-        let catalog = context.part::<Translator>().catalog(&context);
+        let context = self.context.clone().or_else(Context::current);
+        let locale = self
+            .locale
+            .clone()
+            .or_else(|| context.as_ref().map(current))
+            .unwrap_or_else(|| Locale::from_static("en"));
+        let catalog = context
+            .as_ref()
+            .map(|context| (context.part::<Translator>().catalog(context), context.config()));
         let (line, found_in) = catalog
-            .find(&self.key, &locale, fallback)
+            .as_ref()
+            .and_then(|(catalog, config)| catalog.find(&self.key, &locale, &config.app.fallback_locale))
             .unwrap_or((&self.key, &locale));
 
         let Some(count) = self.count else {

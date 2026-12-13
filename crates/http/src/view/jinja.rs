@@ -21,7 +21,8 @@ pub(crate) type Configure = Arc<dyn Fn(&mut Environment<'static>) + Send + Sync>
 /// Templates find each other with view names, as in `{% extends "layouts.app" %}`, and have
 /// the framework's helpers: the functions `vite(..)`, `vite_react_refresh()`, `url(..)`,
 /// `route(..)`, `vendor_asset(..)`, `head()`, `csrf_token()`, `csrf_field()`, `session(name)`,
-/// `old(name)`, `error(name)`, `feature(name)`, and `attributes(..)`, the filters `js`, `date`,
+/// `old(name)`, `error(name)`, `feature(name)`, `attributes(..)`, `trans(key, ..)`,
+/// `trans_choice(key, count, ..)`, and `locale()`, the filters `js`, `date`,
 /// `for_humans`, and `compact_for_humans`, and the globals `app_name` and `app_url`. Strings escape HTML special
 /// characters without escaping slashes, `None` prints nothing, and printing or looping over
 /// data a view wasn't given is an error.
@@ -192,6 +193,14 @@ impl MiniJinja {
                 |value| Value::from_serialize(&value),
             )
         });
+
+        environment.add_function("trans", |key: &str, replacements: Kwargs| {
+            translate(crate::lang::get(key), &replacements)
+        });
+        environment.add_function("trans_choice", |key: &str, count: i64, replacements: Kwargs| {
+            translate(crate::lang::choice(key, count), &replacements)
+        });
+        environment.add_function("locale", || crate::lang::locale().to_string());
 
         for configure in template.minijinja {
             configure(&mut environment);
@@ -533,4 +542,14 @@ fn hidden_helpers<'e>(
 
 fn helper_error(error: &crate::Error) -> minijinja::Error {
     minijinja::Error::new(ErrorKind::InvalidOperation, error.to_string())
+}
+
+/// Fills a translation's placeholders from a view's keyword arguments, as in
+/// `trans("messages.welcome", name=user.name)`.
+fn translate(mut translation: crate::lang::Translation, replacements: &Kwargs) -> Result<String, minijinja::Error> {
+    for name in replacements.args() {
+        translation = translation.with(name, replacements.get::<Value>(name)?);
+    }
+
+    Ok(translation.to_string())
 }

@@ -662,9 +662,10 @@ impl std::fmt::Debug for Field<'_> {
 }
 
 impl<'a> Field<'a> {
-    /// Returns the field's label. A field without a label returns its path in words, so
-    /// `lastName` and `last_name` both return `last name`. A path with a list index keeps its
-    /// spelling, such as `members.0.firstName`.
+    /// Returns the field's label. A field without a label returns the current locale's
+    /// `validation.attributes` translation of its path, or else its path in words, so `lastName`
+    /// and `last_name` both return `last name`. A path with a list index keeps its spelling, such
+    /// as `members.0.firstName`.
     #[must_use]
     pub fn label(&self) -> String {
         self.presentation

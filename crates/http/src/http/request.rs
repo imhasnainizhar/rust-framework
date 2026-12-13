@@ -656,6 +656,43 @@ impl Request {
         self.parts.headers.get(name).and_then(|value| value.to_str().ok())
     }
 
+    /// The locale in `available` that the request's `Accept-Language` header prefers most, such as
+    /// `es` for `es-MX,es;q=0.9,en;q=0.8` when `available` is `["en", "es"]`. Returns `None` when
+    /// the request has no such header or the header accepts none of `available`.
+    ///
+    /// ```
+    /// use laravel::http::Request;
+    /// use laravel::lang;
+    ///
+    /// fn choose_locale(request: &Request) {
+    ///     if let Some(locale) = request.preferred_locale(&["en", "es"]) {
+    ///         lang::set_locale(locale);
+    ///     }
+    /// }
+    /// ```
+    ///
+    /// Each of the header's languages, from the most preferred down, matches a locale with the
+    /// same spelling, ignoring letter case and treating `-` and `_` alike. Failing that, it matches
+    /// the locale named for its language alone, so `es-MX` matches `es`, and then a locale of the
+    /// same language, so `pt` matches `pt_BR`.
+    ///
+    /// # Panics
+    ///
+    /// Panics when an entry of `available` isn't a valid locale.
+    #[track_caller]
+    pub fn preferred_locale(&self, available: &[impl AsRef<str>]) -> Option<crate::lang::Locale> {
+        let header = self
+            .parts
+            .headers
+            .get_all(header::ACCEPT_LANGUAGE)
+            .iter()
+            .filter_map(|value| value.to_str().ok())
+            .collect::<Vec<_>>()
+            .join(",");
+
+        crate::lang::preferred(&header, available)
+    }
+
     /// All request headers.
     pub const fn headers(&self) -> &HeaderMap {
         &self.parts.headers

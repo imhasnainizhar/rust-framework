@@ -16,6 +16,7 @@ Pass the same condition to `with_count_where` to count matching posts without lo
 
 ### Added
 
+* [Maintenance mode](docs/deployment.md#maintenance-mode) answers every request with a `503` while you deploy. Run `down` to start it, with a `--secret` URL that lets you through, and `up` to end it.
 * [Laravel Precognition](docs/validation.md#precognition) lets Inertia validate fields as users fill out a form. Call `precognitive()` on a route or group to check the rules on `Valid<T>` without running the handler. [#1127](https://github.com/laravel/rust-framework/pull/1127)
 * [Optional filters](docs/queries.md#combining-conditions) skip missing values with `eq_if_some` and `contains_if_some`. `db::any_present` joins conditions with `or` and skips the group when none apply.
 * The [query builder](docs/queries.md#retrieving-rows) now returns a `404` for missing rows when you use `first_or_fail` or `find_or_fail`.

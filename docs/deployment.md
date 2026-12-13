@@ -11,6 +11,9 @@
     - [Limiting connections](#limiting-connections)
 - [Running migrations](#running-migrations)
 - [Queue workers and the scheduler](#queue-workers-and-the-scheduler)
+- [Maintenance mode](#maintenance-mode)
+    - [Bypassing maintenance mode](#bypassing-maintenance-mode)
+    - [Keeping paths available](#keeping-paths-available)
 - [Deploying to Laravel Cloud](#deploying-to-laravel-cloud)
 
 <a name="introduction"></a>
@@ -169,6 +172,57 @@ If your schedule has [sub-minute tasks](scheduling.md#sub-minute-tasks), run `sc
 ```shell
 ./example-app schedule:interrupt
 ```
+
+<a name="maintenance-mode"></a>
+## Maintenance mode
+
+While you run a long migration or swap in a new build, you may want every visitor to see a "back soon" page instead of half-updated pages. Maintenance mode answers every request with a `503 Service Unavailable` until you bring the application back:
+
+```shell
+./example-app down
+./example-app up
+```
+
+`down` writes a file at `storage/framework/down`, and every server process that reads the same `storage` directory sees it right away, so you don't restart anything. `up` deletes the file. Running `up` when the application is already live does nothing, and running `down` again replaces the earlier options. If the file exists but can't be read, the application stays down.
+
+The response is one of your [error pages](errors.md#error-pages), so create `resources/views/errors/503.html` to show your own. You may also give `down` these options:
+
+| Option | What it does |
+| --- | --- |
+| `--retry 60` | Sends a `Retry-After` header, so clients know when to try again. |
+| `--refresh 15` | Sends a `Refresh` header, so browsers reload the page every 15 seconds. |
+| `--status 500` | Responds with another status instead of `503`. |
+| `--redirect /status` | Redirects every request to `/status`, which itself answers with the `503` page. |
+| `--secret my-secret` | Lets you through, as described below. |
+| `--with-secret` | Generates a random secret and prints the URL that uses it. |
+
+<a name="bypassing-maintenance-mode"></a>
+### Bypassing maintenance mode
+
+To test the new version while everyone else still sees the `503` page, give `down` a secret:
+
+```shell
+./example-app down --secret my-secret
+```
+
+Then visit `/my-secret` in your browser. Laravel sets a cookie that lets that browser through for 12 hours, and redirects it to `/`. Changing the secret, or running `up` and `down` again without one, ends every earlier bypass. Choose a secret that's hard to guess, or use `--with-secret` to generate one.
+
+<a name="keeping-paths-available"></a>
+### Keeping paths available
+
+Some requests should keep working during maintenance, such as a payment provider's webhooks. List their paths on `PreventRequestsDuringMaintenance` in `src/app.rs`. A `*` is a wildcard:
+
+```rust
+use laravel::http::middleware::PreventRequestsDuringMaintenance;
+
+.with_middleware(|middleware, _| {
+    middleware.replace(PreventRequestsDuringMaintenance::new().except(["webhooks/*"]));
+})
+```
+
+The [health route](#health-checks) isn't excepted by default, so a load balancer that checks `/up` sees the `503` and stops sending traffic to the server. Add `"up"` to the list if you want the server to keep receiving traffic.
+
+Maintenance mode doesn't pause [queue workers](#queue-workers-and-the-scheduler) or the scheduler.
 
 <a name="deploying-to-laravel-cloud"></a>
 ## Deploying to Laravel Cloud

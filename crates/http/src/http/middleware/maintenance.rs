@@ -119,7 +119,7 @@ impl Middleware for PreventRequestsDuringMaintenance {
         }
 
         if let Some(secret) = down.secret.as_deref().filter(|secret| !secret.is_empty()) {
-            if request.path().trim_start_matches('/') == secret {
+            if request.path().trim_matches('/') == secret {
                 let cookie = Self::bypass_cookie(&request, secret);
                 return Ok(Response::new(Redirect::to("/").with_cookie(cookie)));
             }
@@ -134,7 +134,12 @@ impl Middleware for PreventRequestsDuringMaintenance {
             return Ok(Response::new(Redirect::to(redirect)));
         }
 
-        let mut error = crate::abort(down.status);
+        // A hand-edited file may hold any number, and `abort` panics on one that isn't an error status...
+        let status = http::StatusCode::from_u16(down.status)
+            .ok()
+            .filter(|status| status.is_client_error() || status.is_server_error())
+            .unwrap_or(http::StatusCode::SERVICE_UNAVAILABLE);
+        let mut error = crate::abort(status);
         if let Some(seconds) = down.retry {
             error = error.with_header("retry-after", seconds.to_string());
         }

@@ -191,7 +191,7 @@ The response is one of your [error pages](errors.md#error-pages), so create `res
 | --- | --- |
 | `--retry 60` | Sends a `Retry-After` header, so clients know when to try again. |
 | `--refresh 15` | Sends a `Refresh` header, so browsers reload the page every 15 seconds. |
-| `--status 500` | Responds with another status instead of `503`. |
+| `--status 500` | Responds with another error status, from 400 to 599, instead of `503`. |
 | `--redirect /status` | Redirects every request to `/status`, which itself answers with the `503` page. |
 | `--secret my-secret` | Lets you through, as described below. |
 | `--with-secret` | Generates a random secret and prints the URL that uses it. |

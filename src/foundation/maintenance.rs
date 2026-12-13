@@ -25,8 +25,8 @@ pub(super) struct Down {
     /// The seconds for the `Refresh` header.
     #[arg(long, value_name = "SECONDS")]
     refresh: Option<u64>,
-    /// The status of the response.
-    #[arg(long, default_value_t = 503, value_name = "CODE")]
+    /// The status of the response, from 400 to 599.
+    #[arg(long, default_value_t = 503, value_name = "CODE", value_parser = clap::value_parser!(u16).range(400..=599))]
     status: u16,
 }
 

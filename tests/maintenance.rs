@@ -159,6 +159,22 @@ async fn the_secret_may_be_given_with_slashes() {
     down(&app, "--secret /abc/").await;
 
     app.get("/abc").await.assert_redirect_to("/");
+    app.get("/abc/").await.assert_redirect_to("/");
+}
+
+#[tokio::test]
+async fn the_status_must_be_an_error_status() {
+    let root = root("bad-status");
+    let app = app(&root);
+
+    app.command("down --status 42").await.assert_failed();
+    app.command("down --status 200").await.assert_failed();
+    assert!(!root.join("storage/framework/down").exists());
+
+    root.write("storage/framework/down", r#"{"status": 42}"#);
+    app.get("/").await.assert_status(503);
+    root.write("storage/framework/down", r#"{"status": 200}"#);
+    app.get("/").await.assert_status(503);
 }
 
 #[tokio::test]
